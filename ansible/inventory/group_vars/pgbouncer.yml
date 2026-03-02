@@ -1,0 +1,39 @@
+# ansible/inventory/group_vars/pgbouncer.yml
+---
+# ============================================================
+# pgBouncer конфигурация
+# ============================================================
+
+pgbouncer_config:
+  # Общие параметры
+  listen_backlog: 128
+  max_client_conn: 1000            # Максимум клиентских соединений
+  default_pool_size: 25            # Соединений к PostgreSQL на пул
+
+  # Authentication
+  auth_type: scram-sha-256         # Современный стандарт
+  auth_query: "SELECT usename, passwd FROM pg_shadow WHERE usename=$1"
+
+  # Timeouts
+  server_idle_timeout: 600         # Закрываем idle серверные соединения через 10 мин
+  client_idle_timeout: 0           # Клиентские — не закрываем
+  server_connect_timeout: 15
+  query_timeout: 0                 # Не ограничиваем (HAProxy/app ответственны)
+  query_wait_timeout: 120          # Ждём соединения из пула не более 2 минут
+
+  # Мониторинг
+  stats_period: 60                 # Интервал обновления статистики
+  log_connections: 1
+  log_disconnections: 1
+  log_pooler_errors: 1
+
+# Настройки по режиму
+pgbouncer_rw_config:
+  pool_mode: transaction           # OLTP: освобождаем соединение сразу после транзакции
+  pool_size: 25
+  reserve_pool: 5                  # Резерв на пиковую нагрузку
+
+pgbouncer_ro_config:
+  pool_mode: session               # Аналитика: SET work_mem живёт в сессии
+  pool_size: 15
+  reserve_pool: 3

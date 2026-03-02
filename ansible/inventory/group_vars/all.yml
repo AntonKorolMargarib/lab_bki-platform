@@ -1,0 +1,60 @@
+# ansible/inventory/group_vars/all.yml
+---
+# ============================================================
+# ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
+# Чувствительные данные — через ansible-vault в prod
+# ============================================================
+
+# Network
+docker_network: bki-network
+docker_subnet: 172.20.0.0/16
+
+# Окружения
+environments:
+  - name: bki_prod
+    description: "Production. Только через change management!"
+  - name: bki_dev
+    description: "Development. Синтетические данные."
+  - name: bki_test
+    description: "QA/Testing. Анонимизированные данные."
+
+# PostgreSQL
+pg_version: 16
+pg_superuser: postgres
+# В реальном проде — ansible-vault encrypt_string
+pg_superuser_password: "ChangeMeInProd_S3cur3!"
+pg_replication_user: replicator
+pg_replication_password: "Repl_S3cur3Pass!"
+
+# pgBouncer
+pgbouncer_auth_user: pgbouncer_auth
+pgbouncer_auth_password: "Bouncer_S3cur3!"
+
+# Роли приложений
+db_roles:
+  - name: app_user
+    password: "App_S3cur3Pass!"
+    connection_limit: 50
+    groups: [app_group]
+  - name: analyst_user
+    password: "Analyst_S3cur3Pass!"
+    connection_limit: 20
+    groups: [analyst_group]
+  - name: report_user
+    password: "Report_S3cur3Pass!"
+    connection_limit: 10
+    groups: [report_group]
+  - name: dba_user
+    password: "DBA_S3cur3Pass!"
+    connection_limit: 5
+    groups: [dba_group]
+    createrole: true
+
+# Backup
+pgbackrest_stanza: bki-prod
+pgbackrest_cipher_pass: "VerySecureBackupPassphrase_ChangeMeInProd!"
+pgbackrest_repo_path: /var/lib/pgbackrest
+
+# Monitoring
+grafana_admin_password: "Grafana_S3cur3!"
+prometheus_retention: 90d

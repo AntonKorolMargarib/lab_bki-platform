@@ -1,0 +1,78 @@
+# ansible/inventory/group_vars/postgres.yml
+---
+# ============================================================
+# POSTGRESQL КОНФИГУРАЦИЯ
+# Параметры для нашей лабы (32GB RAM, 6 ядер)
+# Комментарии содержат production значения для 256GB/32core
+# ============================================================
+
+postgresql_config:
+  # Memory (lab: 32GB, prod reference: 256GB)
+  shared_buffers: "4GB"                  # prod: 64GB
+  effective_cache_size: "24GB"           # prod: 192GB
+  work_mem: "64MB"                       # prod: 256MB
+  maintenance_work_mem: "1GB"            # prod: 4GB
+  huge_pages: "try"                      # prod: "on" (обязательно!)
+
+  # Connections
+  max_connections: 200                   # prod: 300 (с pgBouncer можно меньше)
+  superuser_reserved_connections: 5
+
+  # WAL & Checkpoints
+  wal_level: "replica"
+  max_wal_size: "4GB"                    # prod: 16GB
+  min_wal_size: "1GB"                    # prod: 4GB
+  checkpoint_completion_target: 0.9
+  archive_mode: "on"
+  archive_timeout: 60
+
+  # Replication
+  max_wal_senders: 10
+  max_replication_slots: 10
+  wal_keep_size: "1GB"
+  hot_standby: "on"
+  hot_standby_feedback: "on"
+  synchronous_commit: "on"              # Критично для БКИ! Никакой потери данных
+
+  # Parallel
+  max_worker_processes: 8
+  max_parallel_workers_per_gather: 3
+  max_parallel_workers: 6
+  max_parallel_maintenance_workers: 3
+
+  # Planner
+  random_page_cost: 1.5                  # prod NVMe: 1.1
+  effective_io_concurrency: 200          # prod NVMe: 1000
+
+  # Autovacuum (агрессивные настройки для высоконагруженных таблиц)
+  autovacuum_max_workers: 4
+  autovacuum_naptime: "30s"
+  autovacuum_vacuum_scale_factor: 0.05
+  autovacuum_analyze_scale_factor: 0.02
+  autovacuum_vacuum_cost_delay: "2ms"
+
+  # Logging (аудит — требование ФЗ-152 и ЦБ)
+  logging_collector: "on"
+  log_directory: "/var/log/postgresql"
+  log_filename: "postgresql-%Y-%m-%d.log"
+  log_rotation_age: "1d"
+  log_rotation_size: "500MB"
+  log_min_duration_statement: 1000
+  log_connections: "on"
+  log_disconnections: "on"
+  log_lock_waits: "on"
+  log_temp_files: "10MB"
+  log_autovacuum_min_duration: "250ms"
+  log_checkpoints: "on"
+  log_line_prefix: "'%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h '"
+  log_statement: "ddl"                   # prod: логируем все DDL
+
+  # Extensions
+  shared_preload_libraries: "'pg_stat_statements,auto_explain,pg_prewarm'"
+  pg_stat_statements.max: 10000
+  pg_stat_statements.track: "all"
+  auto_explain.log_min_duration: 5000
+  auto_explain.log_analyze: "on"
+  auto_explain.log_buffers: "on"
+  track_io_timing: "on"
+  track_functions: "all"

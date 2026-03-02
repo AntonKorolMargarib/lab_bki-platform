@@ -1,0 +1,19 @@
+# Секреты — никогда не коммитим
+.env
+*.secret
+ssl/
+ansible/vault/
+
+# Логи
+logs/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.ansible/
+*.retry
+
+# OS
+.DS_Store
+Thumbs.db

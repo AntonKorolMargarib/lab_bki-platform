@@ -1,0 +1,411 @@
+networks:
+  bki-network:
+    driver: bridge
+    ipam:
+      config:
+      - subnet: 172.20.0.0/16
+volumes:
+  etcd1-data: null
+  etcd2-data: null
+  etcd3-data: null
+  pg-node1-data: null
+  pg-node2-data: null
+  pg-node3-data: null
+  pgbackrest-repo: null
+  pg-logs: null
+  clickhouse-data: null
+  clickhouse-logs: null
+  prometheus-data: null
+  grafana-data: null
+  alertmanager-data: null
+x-postgres-common:
+  build: &id001
+    context: ./docker/postgres
+    args:
+      PG_VERSION: ${POSTGRES_VERSION:-16}
+  environment:
+    POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+    REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+    PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD}
+  depends_on: &id002
+    etcd1:
+      condition: service_healthy
+    etcd2:
+      condition: service_healthy
+    etcd3:
+      condition: service_healthy
+  restart: unless-stopped
+services:
+  etcd1:
+    build:
+      context: ./docker/etcd
+      args:
+        ETCD_VERSION: v3.5.12
+    container_name: etcd1
+    hostname: etcd1
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.10
+    environment:
+      ALLOW_NONE_AUTHENTICATION: "yes"
+    command:
+    - etcd
+    - --name=etcd1
+    - --data-dir=/etcd-data
+    # Слушаем только HTTPS на всех интерфейсах
+    - --listen-client-urls=http://0.0.0.0:2379
+    - --advertise-client-urls=http://etcd1:2379
+    - --listen-peer-urls=http://0.0.0.0:2380
+    - --initial-advertise-peer-urls=http://etcd1:2380
+    - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+    - --initial-cluster-state=new
+    - --initial-cluster-token=bki-etcd-token
+    - --auto-compaction-retention=1
+    volumes:
+    - etcd1-data:/etcd-data
+    healthcheck:
+      test:
+      - CMD
+      - etcdctl
+      - --endpoints=http://localhost:2379
+      - endpoint
+      - health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+  etcd2:
+    build:
+      context: ./docker/etcd
+      args:
+        ETCD_VERSION: v3.5.12
+    container_name: etcd2
+    hostname: etcd2
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.11
+    environment:
+      ALLOW_NONE_AUTHENTICATION: "yes"
+    command:
+    - etcd
+    - --name=etcd2
+    - --data-dir=/etcd-data
+    # Слушаем только HTTPS на всех интерфейсах
+    - --listen-client-urls=http://0.0.0.0:2379
+    - --advertise-client-urls=http://etcd2:2379
+    - --listen-peer-urls=http://0.0.0.0:2380
+    - --initial-advertise-peer-urls=http://etcd2:2380
+    - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+    # Кластер
+    - --initial-cluster-state=new
+    - --initial-cluster-token=bki-etcd-token
+    - --auto-compaction-retention=1
+    volumes:
+    - etcd2-data:/etcd-data
+    healthcheck:
+      test:
+      - CMD
+      - etcdctl
+      - --endpoints=http://localhost:2379
+      - endpoint
+      - health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+  etcd3:
+    build:
+      context: ./docker/etcd
+      args:
+        ETCD_VERSION: v3.5.12
+    container_name: etcd3
+    hostname: etcd3
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.12
+    environment:
+      ALLOW_NONE_AUTHENTICATION: "yes"
+    command:
+    - etcd
+    - --name=etcd3
+    - --data-dir=/etcd-data
+    # Слушаем только HTTPS на всех интерфейсах
+    - --listen-client-urls=http://0.0.0.0:2379
+    - --advertise-client-urls=http://etcd3:2379
+    - --listen-peer-urls=http://0.0.0.0:2380
+    - --initial-advertise-peer-urls=http://etcd3:2380
+    - --initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+    # Кластер
+    - --initial-cluster-state=new
+    - --initial-cluster-token=bki-etcd-token
+    - --auto-compaction-retention=1
+    volumes:
+    - etcd3-data:/etcd-data
+    healthcheck:
+      test:
+      - CMD
+      - etcdctl
+      - --endpoints=http://localhost:2379
+      - endpoint
+      - health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+  pg-node1:
+    build: *id001
+    environment:
+      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD}
+      PATRONI_NAME: pg-node1
+    depends_on: *id002
+    restart: unless-stopped
+    container_name: pg-node1
+    hostname: pg-node1
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.20
+    volumes:
+    - pg-node1-data:/data/patroni
+    - pg-logs:/var/log/postgresql
+    - pgbackrest-repo:/var/lib/pgbackrest
+    - ./docker/patroni/patroni-node1.yml:/etc/patroni/patroni.yml:ro
+    - ./docker/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+    # Сертификаты монтируем из хоста — не запекаем в образ
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    - ./ssl/certs/postgres.crt:/etc/ssl/bki/server.crt:ro
+    - ./ssl/private/postgres.key:/etc/ssl/bki/server.key:ro
+    ports:
+    - 5432:5432
+    - 8008:8008
+  pg-node2:
+    build: *id001
+    environment:
+      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD}
+      PATRONI_NAME: pg-node2
+    depends_on: *id002
+    restart: unless-stopped
+    container_name: pg-node2
+    hostname: pg-node2
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.21
+    volumes:
+      - pg-node2-data:/data/patroni
+      - pg-logs:/var/log/postgresql
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - ./docker/patroni/patroni-node2.yml:/etc/patroni/patroni.yml:ro
+      - ./docker/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+      - ./ssl/certs/postgres.crt:/etc/ssl/bki/server.crt:ro
+      - ./ssl/private/postgres.key:/etc/ssl/bki/server.key:ro
+    ports:
+    - 5433:5432
+    - 8009:8008
+  pg-node3:
+    build: *id001
+    environment:
+      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD}
+      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD}
+      PATRONI_NAME: pg-node3
+    depends_on: *id002
+    restart: unless-stopped
+    container_name: pg-node3
+    hostname: pg-node3
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.22
+    volumes:
+      - pg-node3-data:/data/patroni
+      - pg-logs:/var/log/postgresql
+      - pgbackrest-repo:/var/lib/pgbackrest
+      - ./docker/patroni/patroni-node3.yml:/etc/patroni/patroni.yml:ro
+      - ./docker/pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+      - ./ssl/certs/postgres.crt:/etc/ssl/bki/server.crt:ro
+      - ./ssl/private/postgres.key:/etc/ssl/bki/server.key:ro
+    ports:
+    - 5434:5432
+    - 8010:8008
+  haproxy:
+    image: haproxy:2.8-alpine
+    container_name: haproxy
+    hostname: haproxy
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.30
+    ports:
+    - 5000:5000
+    - 5001:5001
+    - 7000:7000
+    - 8404:8404
+    environment:
+      HAPROXY_STATS_PASSWORD: ${HAPROXY_STATS_PASSWORD}
+    volumes:
+    - ./docker/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+    - pg-node1
+    - pg-node2
+    - pg-node3
+    restart: unless-stopped
+  pgbouncer-rw:
+    image: edoburu/pgbouncer:latest
+    container_name: pgbouncer-rw
+    hostname: pgbouncer-rw
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.31
+    ports:
+    - 6432:5432
+    volumes:
+    - ./docker/pgbouncer/pgbouncer-rw.ini:/etc/pgbouncer/pgbouncer.ini:ro
+    - ./docker/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    - ./ssl/certs/pgbouncer.crt:/etc/ssl/bki/server.crt:ro
+    - ./ssl/private/pgbouncer.key:/etc/ssl/bki/server.key:ro
+    depends_on:
+    - haproxy
+    restart: unless-stopped
+  pgbouncer-ro:
+    image: edoburu/pgbouncer:latest
+    container_name: pgbouncer-ro
+    hostname: pgbouncer-ro
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.32
+    ports:
+    - 6433:5432
+    volumes:
+    - ./docker/pgbouncer/pgbouncer-ro.ini:/etc/pgbouncer/pgbouncer.ini:ro
+    - ./docker/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    - ./ssl/certs/pgbouncer.crt:/etc/ssl/bki/server.crt:ro
+    - ./ssl/private/pgbouncer.key:/etc/ssl/bki/server.key:ro
+    depends_on:
+    - haproxy
+    restart: unless-stopped
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: clickhouse
+    hostname: clickhouse
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.40
+    ports:
+    - 8123:8123
+    - 9000:9000
+    volumes:
+    - clickhouse-data:/var/lib/clickhouse
+    - clickhouse-logs:/var/log/clickhouse-server
+    - ./docker/clickhouse/config.xml:/etc/clickhouse-server/config.d/custom.xml:ro
+    - ./docker/clickhouse/users.xml:/etc/clickhouse-server/users.d/users.xml:ro
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    - ./ssl/certs/clickhouse.crt:/etc/ssl/bki/server.crt:ro
+    - ./ssl/private/clickhouse.key:/etc/ssl/bki/server.key:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    restart: unless-stopped
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    container_name: postgres-exporter
+    hostname: postgres-exporter
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.50
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres:${POSTGRES_SUPERUSER_PASSWORD}@haproxy:5000/postgres?sslmode=verify-ca&sslrootcert=/etc/ssl/bki/ca.crt
+    volumes:
+    - ./monitoring/postgres_exporter/queries.yaml:/etc/postgres_exporter/queries.yaml:ro
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    ports:
+    - 9187:9187
+    depends_on:
+    - haproxy
+    restart: unless-stopped
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    hostname: node-exporter
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.51
+    ports:
+    - 9100:9100
+    volumes:
+    - /proc:/host/proc:ro
+    - /sys:/host/sys:ro
+    - /:/rootfs:ro
+    command:
+    - --path.procfs=/host/proc
+    - --path.rootfs=/rootfs
+    - --path.sysfs=/host/sys
+    - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    hostname: prometheus
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.60
+    ports:
+    - 9090:9090
+    volumes:
+    - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    - ./monitoring/prometheus/alerts:/etc/prometheus/alerts:ro
+    - prometheus-data:/prometheus
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    command:
+    - --config.file=/etc/prometheus/prometheus.yml
+    - --storage.tsdb.path=/prometheus
+    - --storage.tsdb.retention.time=90d
+    - --web.enable-admin-api
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    hostname: grafana
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.61
+    ports:
+    - 3000:3000
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /etc/ssl/bki/server.crt
+      GF_SERVER_CERT_KEY: /etc/ssl/bki/server.key
+    volumes:
+    - grafana-data:/var/lib/grafana
+    - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    - ./ssl/ca/ca.crt:/etc/ssl/bki/ca.crt:ro
+    - ./ssl/certs/monitoring.crt:/etc/ssl/bki/server.crt:ro
+    - ./ssl/private/monitoring.key:/etc/ssl/bki/server.key:ro
+    depends_on:
+    - prometheus
+    restart: unless-stopped
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: alertmanager
+    hostname: alertmanager
+    networks:
+      bki-network:
+        ipv4_address: 172.20.0.62
+    ports:
+    - 9093:9093
+    volumes:
+    - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    - alertmanager-data:/alertmanager
+    restart: unless-stopped

@@ -1,0 +1,25 @@
+# Кастомные запросы добавим позже
+pg_stat_statements:
+  query: "SELECT queryid, query, calls, total_time, rows, shared_blks_hit, shared_blks_read FROM pg_stat_statements"
+  metrics:
+    - calls:
+        usage: "COUNTER"
+        description: "Number of times executed"
+    - total_time:
+        usage: "COUNTER"
+        description: "Total time spent"
+    - rows:
+        usage: "COUNTER"
+        description: "Rows retrieved"
+    - shared_blks_hit:
+        usage: "COUNTER"
+    - shared_blks_read:
+        usage: "COUNTER"
+
+replication_lag:
+  query: "SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag_bytes FROM pg_stat_replication WHERE application_name != 'patroni'"
+  master: true
+  metrics:
+    - lag_bytes:
+        usage: "GAUGE"
+        description: "Replication lag in bytes"
